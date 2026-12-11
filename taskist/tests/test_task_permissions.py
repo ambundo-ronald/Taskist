@@ -19,6 +19,12 @@ def frappe_call(fn, **kwargs):
 	return fn(**{k: v for k, v in kwargs.items() if k in params})
 
 
+def frappe_controller_allows(hook, name, ptype, user, new=True):
+	"""What frappe.permissions.has_controller_permissions does with a hook's answer: any falsy answer refuses."""
+	doc = SimpleNamespace(name=name, is_new=lambda: new)
+	return bool(frappe_call(hook, doc=doc, ptype=ptype, user=user, debug=False))
+
+
 class TaskPermissionTests(unittest.TestCase):
 	def setUp(self):
 		self.roles = {"alice@example.com": ["Employee"], "boss@example.com": ["Projects Manager"],
@@ -66,13 +72,15 @@ class TaskPermissionTests(unittest.TestCase):
 
 	# 2. Creating is left to role permissions -------------------------------------------------------------------
 	def test_creating_a_task_is_left_to_roles(self):
+		# Frappe refuses on any falsy answer (None included), so "no objection" must be True.
 		for user in ("alice@example.com", "boss@example.com"):
 			with self.subTest(user=user):
-				self.assertIsNone(self.check(None, "create", user=user, new=True))
+				self.assertIs(self.check(None, "create", user=user, new=True), True)
+				self.assertTrue(frappe_controller_allows(self.perm.task_has_permission, None, "create", user))
 
 	def test_a_task_being_saved_for_the_first_time_is_left_to_roles(self):
-		self.assertIsNone(self.check(None, "read", new=True))
-		self.assertIsNone(self.check("TASK-NEW", "write", new=True))
+		self.assertIs(self.check(None, "read", new=True), True)
+		self.assertIs(self.check("TASK-NEW", "write", new=True), True)
 
 	# 3. Projects and field-work managers see and manage every task ---------------------------------------------
 	def test_projects_and_maintenance_managers_see_and_update_every_task(self):
