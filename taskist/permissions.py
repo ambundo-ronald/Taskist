@@ -28,17 +28,18 @@ def task_has_permission(doc, ptype=None, user=None, debug=False, permission_type
 	"""has_permission hook for Task: narrows what roles allow to the tasks a person may see or update.
 
 	Frappe passes the action as `ptype` (and drops arguments a hook does not name), so it must be named `ptype`.
-	Returning None leaves the decision to role permissions; False refuses.
+	A has_permission hook can only refuse: Frappe treats any falsy answer, None included, as "not allowed"
+	(frappe.permissions.has_controller_permissions). So "no objection" must be True, never None.
 	"""
 	user = user or frappe.session.user
 	ptype = ptype or permission_type or "read"
 	# Creating a task is up to role permissions (Projects User, Taskist User, ...): Taskist only narrows existing
 	# tasks. A task being created has no name yet, so the checks below cannot apply to it.
 	if ptype == "create":
-		return None
+		return True
 	task_name = doc.name if hasattr(doc, "name") else str(doc)
 	if not task_name or (callable(getattr(doc, "is_new", None)) and doc.is_new()):
-		return None
+		return True
 	if ptype in UPDATE_TYPES:
 		return can_update_task(task_name, user)
 	return can_view_task(task_name, user)
