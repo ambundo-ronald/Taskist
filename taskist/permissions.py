@@ -12,6 +12,14 @@ def task_query_conditions(user=None):
 	for email in sorted(users):
 		pattern = f'%"{email}"%'
 		conditions.append(f"`tabTask`.`_assign` like {frappe.db.escape(pattern)}")
+	if users:
+		# Tasks they finished: their closed assignment (see access.finished_by), as Frappe clears it from _assign.
+		people = ", ".join(frappe.db.escape(email) for email in sorted(users))
+		conditions.append(
+			"exists (select 1 from `tabToDo` td where td.reference_type = 'Task' "
+			"and td.reference_name = `tabTask`.`name` and td.status = 'Closed' "
+			f"and td.allocated_to in ({people}))"
+		)
 	conditions.append(
 		"("
 		f"`tabTask`.`owner` = {frappe.db.escape(user)} and "

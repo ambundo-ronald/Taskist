@@ -32,12 +32,25 @@ class TaskPermissionTests(unittest.TestCase):
 		# TASK-1: Bob's, assigned to Carol. TASK-2: Alice's, nobody assigned. TASK-3: assigned to Alice.
 		self.tasks = {"TASK-1": {"owner": "bob@example.com", "_assign": json.dumps(["carol@example.com"])},
 			"TASK-2": {"owner": "alice@example.com", "_assign": None},
-			"TASK-3": {"owner": "bob@example.com", "_assign": json.dumps(["alice@example.com"])}}
+			"TASK-3": {"owner": "bob@example.com", "_assign": json.dumps(["alice@example.com"])},
+			# Completed: Frappe emptied _assign when the assignments were closed or cancelled.
+			"TASK-4": {"owner": "bob@example.com", "_assign": "[]"},
+			"TASK-5": {"owner": "bob@example.com", "_assign": "[]"}}
 		frappe = ModuleType("frappe")
 		frappe._ = lambda text: text
 		frappe.session = SimpleNamespace(user="alice@example.com")
 		frappe.get_roles = lambda user=None: self.roles.get(user or frappe.session.user, [])
-		frappe.get_all = MagicMock(return_value=[])
+		# Assignments (ToDo): Alice finished TASK-4 (closed); TASK-5 was taken from her (cancelled).
+		self.todos = [{"reference_name": "TASK-4", "allocated_to": "alice@example.com", "status": "Closed"},
+			{"reference_name": "TASK-5", "allocated_to": "alice@example.com", "status": "Cancelled"}]
+
+		def get_all(doctype, filters=None, pluck=None, **kwargs):
+			if doctype != "ToDo":
+				return []
+			rows = [t for t in self.todos if t["reference_name"] == filters["reference_name"]
+				and t["status"] == filters["status"] and t["allocated_to"] in filters["allocated_to"][1]]
+			return [t[pluck] for t in rows]
+		frappe.get_all = MagicMock(side_effect=get_all)
 		frappe.db = MagicMock()
 		frappe.db.exists = MagicMock(return_value=False)  # no Taskist Access Profiles
 
@@ -100,6 +113,19 @@ class TaskPermissionTests(unittest.TestCase):
 				self.assertFalse(access.can_manage_all_tasks(user))  # SLA extensions, rules, bulk reassign
 				self.assertFalse(access.can_view_all_tasks(user))  # analytics, health, pilots
 		self.assertTrue(access.can_manage_all_tasks("tl@example.com"))
+
+	# 4. A finished task stays visible to the person who did it ------------------------------------------------
+	def test_a_task_you_finished_stays_visible_but_not_editable(self):
+		self.assertTrue(self.check("TASK-4", "read"))  # her assignment was closed when the task was completed
+		self.assertFalse(self.check("TASK-4", "write"))  # reopening or editing stays with the people assigned now
+		self.assertFalse(self.check("TASK-5", "read"))  # an assignment taken away does not count
+		self.assertFalse(self.check("TASK-4", "read", user="carol@example.com"))
+
+	def test_list_conditions_include_tasks_you_finished(self):
+		conditions = self.perm.task_query_conditions("alice@example.com")
+		self.assertIn("td.status = 'Closed'", conditions)
+		self.assertIn("td.allocated_to in ('alice@example.com')", conditions)
+
 
 if __name__ == "__main__":
 	unittest.main()
