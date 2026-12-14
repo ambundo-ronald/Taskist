@@ -125,6 +125,14 @@ def require_breach_explanation(task_name, delay_reason=None, notes=None):
 	return _log_delay(task_name, tracker, "Breached Completion", delay_reason, notes)
 
 
+def _was_on_hold(task):
+	"""Techy keeps a job on hold as Pending Review with its review flag off. Resuming such a job is not
+	work coming back from review, so it needs no correction reason."""
+	return task.meta.has_field("custom_review_requested") and not frappe.utils.cint(
+		task.get("custom_review_requested")
+	)
+
+
 def validate_task_sla_transition(doc, method=None):
 	"""Govern deadline extensions, rework, and breached completion."""
 	if doc.is_new():
@@ -142,7 +150,12 @@ def validate_task_sla_transition(doc, method=None):
 		frappe.throw("Request an SLA deadline extension instead of changing the Task end date directly.")
 	explanations = getattr(frappe.flags, "taskist_delay_explanations", {}) or {}
 	explanation = explanations.get(doc.name, {})
-	if previous and previous.status == "Pending Review" and doc.status in ("Open", "Working"):
+	if (
+		previous
+		and previous.status == "Pending Review"
+		and doc.status in ("Open", "Working")
+		and not _was_on_hold(previous)
+	):
 		if not explanation.get("delay_reason") or not explanation.get("notes"):
 			frappe.throw("A reason and explanation are required when returning work for correction.")
 		_validate_reason_and_evidence(doc.name, explanation.get("delay_reason"))
