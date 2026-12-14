@@ -81,6 +81,28 @@ def task_assignees(task):
 		return set()
 
 
+def finished_by(task_name, users):
+	"""The people among `users` whose assignment on the task was closed, that is who did it.
+
+	Frappe takes a person off a task's `_assign` when their assignment (ToDo) is closed, so without this a
+	technician loses sight of a task the moment it is completed. A cancelled assignment (taken away) does not count.
+	"""
+	if not users:
+		return set()
+	return set(
+		frappe.get_all(
+			"ToDo",
+			filters={
+				"reference_type": "Task",
+				"reference_name": task_name,
+				"status": "Closed",
+				"allocated_to": ["in", sorted(users)],
+			},
+			pluck="allocated_to",
+		)
+	)
+
+
 def can_view_task(task_name, user=None):
 	user = user or frappe.session.user
 	if can_view_all_tasks(user) or runs_all_tasks(user):
@@ -92,7 +114,8 @@ def can_view_task(task_name, user=None):
 	assignees = task_assignees(task)
 	if not assignees and task.owner == user:
 		return True
-	return bool(assignees & visible_users(user))
+	users = visible_users(user)
+	return bool(assignees & users) or bool(finished_by(task_name, users))
 
 
 def check_task_view(task_name, user=None):
